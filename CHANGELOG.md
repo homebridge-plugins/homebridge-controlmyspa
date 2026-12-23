@@ -8,6 +8,7 @@ All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be doc
 
 - chore(deps): dependency updates
 - fix(build): list the node.js types in tsconfig, a dependency stopped loading them
+- docs(ui): add the energy estimate and dashboard to the support tab
 
 ## v1.3.0 (2026-11-14)
 
