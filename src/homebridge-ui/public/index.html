@@ -637,21 +637,98 @@
     <li>exposes for each spa:</li>
     <ul>
       <li>a thermostat for the water temperature and heater mode (READY/REST)</li>
-      <li>a switch for each jet pump and blower</li>
+      <li>a switch for each single-speed jet pump and blower, or a fan with a speed slider for two-speed ones</li>
       <li>a light for each spa light</li>
       <li>an optional lock for the spa's physical control panel</li>
+      <li>an optional estimated power and energy outlet for Apple Home's Energy view, over Matter (see below)</li>
     </ul>
   </ul>
-  <li>This plugin is for spas connected to the <strong>ControlMySpa cloud</strong>. If your Balboa spa uses a local WiFi module instead, <a href="https://github.com/plasticrake/homebridge-balboa-spa" target="_blank">homebridge-balboa-spa</a> may suit better.</li>
+  <li>This plugin is for spas connected to the <strong>ControlMySpa cloud</strong>. If your Balboa spa uses a local WiFi module instead, <a href="https://github.com/vincedarley/homebridge-plugin-bwaspa" target="_blank">homebridge-balboa-spa</a> may suit better.</li>
 </ul>
   <h5>Prerequisites</h5>
 <ul>
   <li>To use this plugin, you will need to already have:</li>
   <ul>
     <li><a href="https://nodejs.org" target="_blank">Node</a>: latest version of <code>v22</code>, <code>v24</code> or <code>v26</code> - any other major version is not supported.</li>
-    <li><a href="https://homebridge.io" target="_blank">Homebridge</a>: <code>v2</code> - refer to link for more information and installation instructions.</li>
+    <li><a href="https://homebridge.io" target="_blank">Homebridge</a>: <code>v1.11.4</code> or above - refer to link for more information and installation instructions.</li>
   </ul>
 </ul>
+  <h5>Energy Estimate (Apple Home Energy)</h5>
+  <p>A Balboa spa has no electricity meter, and the ControlMySpa cloud reports none. With <strong>Estimate Energy Use</strong> turned on, the plugin works out an estimate instead, the same way <a href="https://github.com/haresik/Hares-ControlMySpa" target="_blank">@haresik's Home Assistant integration</a> does: on each refresh it sees which components are running, multiplies each by a wattage, and adds up the kWh over time. <strong>These are estimates, good for trends but not for billing.</strong></p>
+  <p>The estimate is published as a <strong>Matter outlet</strong> called "<em>Spa name</em> Energy". Apple Home shows its live wattage on the tile and adds its use to the Home's Energy totals. HomeKit's own protocol (HAP) has no energy measurements, so Matter is the only way to get the figures into Apple Home. The outlet switches nothing: you still control the spa with the usual accessory, and a tap on the energy tile is set back to on.</p>
+  <p><strong>What you need:</strong></p>
+<ul>
+  <li>Homebridge <strong>v2.3.0 or later</strong>, with <strong>Matter turned on</strong> for the bridge this plugin runs on. In the Homebridge UI, open the plugin's bridge settings and turn on "Enable Matter". Leave HAP on as well, since the spa's controls still use it.</li>
+  <li>The bridge's <strong>Matter pairing code</strong> added in Apple Home, alongside the HomeKit pairing you already have. The code is printed in the Homebridge log at startup.</li>
+  <li>iOS/iPadOS/tvOS <strong>27 or later</strong> on your Apple devices and home hub to see the energy figures.</li>
+</ul>
+  <p><strong>What's counted</strong> (all wattages can be changed under <em>Energy Estimate</em> in the plugin settings):</p>
+  <table class="table table-sm">
+    <thead>
+      <tr>
+        <th>Component</th>
+        <th>Default</th>
+        <th>Counted while</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Heater</td>
+        <td>2800 W</td>
+        <td>the spa reports the heater <code>ON</code> (not <code>WAITING</code>)</td>
+      </tr>
+      <tr>
+        <td>Jet pump, high</td>
+        <td>2200 W</td>
+        <td>each pump on <code>HIGH</code> (or a single-speed pump on)</td>
+      </tr>
+      <tr>
+        <td>Jet pump, low</td>
+        <td>500 W</td>
+        <td>each two-speed pump on <code>LOW</code></td>
+      </tr>
+      <tr>
+        <td>Blower</td>
+        <td>900 W</td>
+        <td>each blower on</td>
+      </tr>
+      <tr>
+        <td>Circulation pump</td>
+        <td>400 W</td>
+        <td>on</td>
+      </tr>
+      <tr>
+        <td>Light</td>
+        <td>10 W</td>
+        <td>each light on</td>
+      </tr>
+      <tr>
+        <td>Standby</td>
+        <td>0 W</td>
+        <td>always (controller and electronics)</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>Check your spa's manual or the labels on the heater and pumps, and set real figures for a better estimate. The heater usually accounts for most of the total.</p>
+  <p><strong>Good to know:</strong></p>
+<ul>
+  <li>Each time the reading changes, the Homebridge log shows what it is made of, for example <code>Hot Tub Energy 3,200 W: heater 2,800 + circulation pump 400 (total 12.345 kWh)</code>. Unchanged readings go to the debug log only.</li>
+  <li>Some spas don't report their heater to ControlMySpa. If yours doesn't, the log says so once, and the estimate can't include the heater.</li>
+  <li>The estimate is only as fine-grained as the refresh rate: a pump that runs for less than one refresh interval may be missed or over-counted.</li>
+  <li>If no reading arrives for longer than 10 minutes (or three refresh intervals, if those are longer), for example while Homebridge is down or the cloud is out, that time is not counted.</li>
+  <li>The running total is kept in <code>controlmyspa/energy.json</code> in the Homebridge storage folder, so it carries on across restarts.</li>
+  <li>Apple's Energy view counts bridged accessories in the Home's total but doesn't list them one by one. That is an Apple limitation for every Homebridge Matter accessory. The wattage still shows on the outlet's own tile.</li>
+  <li>To leave one spa out, turn on <strong>Hide Energy</strong> for it under <em>Spa Settings</em>.</li>
+</ul>
+  <h5>Dashboard</h5>
+  <p>The plugin's settings page has a <strong>Dashboard</strong> tab showing, for the last 24 hours, 7 days or 30 days:</p>
+<ul>
+  <li>the water temperature and set temperature</li>
+  <li>the estimated power draw, and the estimated energy per hour or per day</li>
+  <li>an activity timeline of when the heater, jets, blower, circulation pump, filter cycles and lights were on</li>
+  <li>a list of every on/off change</li>
+</ul>
+  <p>Hover over any chart for the exact figures. The plugin records a reading at each refresh and keeps 30 days, in <code>controlmyspa/history-*.jsonl</code> in the Homebridge storage folder (about 3–4 MB per spa). The energy figures use the wattages under <em>Energy Estimate</em>, whether or not the Matter outlet is turned on. To stop recording, turn off <strong>Record History</strong> under <em>Advanced Settings</em>.</p>
   <h5>Setup</h5>
 <ul>
   <li><a href="https://github.com/homebridge-plugins/homebridge-controlmyspa/wiki/Installation" target="_blank">Installation</a></li>
