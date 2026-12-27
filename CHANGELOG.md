@@ -2,7 +2,7 @@
 
 All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be documented in this file.
 
-## v1.3.1 (Pending Release)
+## v1.3.1 (2026-12-27)
 
 ### Changed
 
