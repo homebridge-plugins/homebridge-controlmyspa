@@ -158,6 +158,7 @@ export class SpaAccessory {
   public readonly spaId: string
   public readonly displayName: string
   private dashboard: CmsDashboard = {}
+  private dashboardLoaded = false
   private componentCapabilitiesLogged = false
   private readonly pendingFanWrites = new Map<string, {
     write: { active?: boolean, speed?: number }
@@ -204,12 +205,12 @@ export class SpaAccessory {
 
     this.thermostatService
       .getCharacteristic(Characteristic.CurrentTemperature)
-      .onGet(() => this.currentTemperature())
+      .onGet(() => this.known(this.currentTemperature()))
 
     this.thermostatService
       .getCharacteristic(Characteristic.TargetTemperature)
       .setProps({ minValue: SPA_MIN_TEMP_C, maxValue: SPA_MAX_TEMP_C, minStep: 0.5 })
-      .onGet(() => this.targetTemperature())
+      .onGet(() => this.known(this.targetTemperature()))
       .onSet(value => this.setTargetTemperature(value))
 
     this.thermostatService
@@ -217,7 +218,7 @@ export class SpaAccessory {
       .setProps({
         validValues: [Characteristic.CurrentHeatingCoolingState.OFF, Characteristic.CurrentHeatingCoolingState.HEAT],
       })
-      .onGet(() => this.heaterModeIsReady()
+      .onGet(() => this.known(this.heaterModeIsReady())
         ? Characteristic.CurrentHeatingCoolingState.HEAT
         : Characteristic.CurrentHeatingCoolingState.OFF)
 
@@ -226,14 +227,14 @@ export class SpaAccessory {
       .setProps({
         validValues: [Characteristic.TargetHeatingCoolingState.OFF, Characteristic.TargetHeatingCoolingState.HEAT],
       })
-      .onGet(() => this.heaterModeIsReady()
+      .onGet(() => this.known(this.heaterModeIsReady())
         ? Characteristic.TargetHeatingCoolingState.HEAT
         : Characteristic.TargetHeatingCoolingState.OFF)
       .onSet(value => this.setHeaterMode(value))
 
     this.thermostatService
       .getCharacteristic(Characteristic.TemperatureDisplayUnits)
-      .onGet(() => this.dashboard.isCelsius
+      .onGet(() => this.known(this.reportedFlag('isCelsius'))
         ? Characteristic.TemperatureDisplayUnits.CELSIUS
         : Characteristic.TemperatureDisplayUnits.FAHRENHEIT)
 
@@ -246,12 +247,12 @@ export class SpaAccessory {
       this.panelLockService.setCharacteristic(Characteristic.Name, 'Panel Lock')
       this.panelLockService
         .getCharacteristic(Characteristic.LockCurrentState)
-        .onGet(() => this.dashboard.isPanelLocked
+        .onGet(() => this.known(this.reportedFlag('isPanelLocked'))
           ? Characteristic.LockCurrentState.SECURED
           : Characteristic.LockCurrentState.UNSECURED)
       this.panelLockService
         .getCharacteristic(Characteristic.LockTargetState)
-        .onGet(() => this.dashboard.isPanelLocked
+        .onGet(() => this.known(this.reportedFlag('isPanelLocked'))
           ? Characteristic.LockTargetState.SECURED
           : Characteristic.LockTargetState.UNSECURED)
         .onSet(value => this.setPanelLock(value))
@@ -306,19 +307,19 @@ export class SpaAccessory {
         const { Characteristic } = this.platform.hap
         service
           .getCharacteristic(Characteristic.Active)
-          .onGet(() => this.componentIsOn(component.componentType, component.port)
+          .onGet(() => this.known(this.componentIsOn(component.componentType, component.port))
             ? Characteristic.Active.ACTIVE
             : Characteristic.Active.INACTIVE)
           .onSet(value => this.queueFanWrite(component, { active: value === Characteristic.Active.ACTIVE }))
         service
           .getCharacteristic(Characteristic.RotationSpeed)
           .setProps({ minValue: 0, maxValue: 100, minStep: 50 })
-          .onGet(() => fanStateForValue(this.findComponent(component.componentType, component.port)?.value).speed ?? 0)
+          .onGet(() => fanStateForValue(this.known(this.findComponent(component.componentType, component.port)).value).speed ?? 0)
           .onSet(value => this.queueFanWrite(component, { speed: value as number }))
       } else {
         service
           .getCharacteristic(this.platform.hap.Characteristic.On)
-          .onGet(() => this.componentIsOn(component.componentType, component.port))
+          .onGet(() => this.known(this.componentIsOn(component.componentType, component.port)))
           .onSet(value => this.setComponentState(component.componentType, component.port, value === true
             ? 'HIGH'
             : 'OFF'))
@@ -399,24 +400,52 @@ export class SpaAccessory {
       .find(component => component.componentType === componentType && component.port === port)
   }
 
-  private componentIsOn(componentType: string, port?: string | null): boolean {
-    const value = this.findComponent(componentType, port)?.value
+  /**
+   * The value to answer a read with. A value the spa has not reported is
+   * undefined, and answers with an error - "heater off" or 10 °C would be a
+   * guess, and the spa may well be heating.
+   * @param value - what the spa reported, or undefined
+   */
+  private known<T>(value: T | undefined): T {
+    if (value === undefined) {
+      throw new this.platform.hap.HapStatusError(this.platform.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+    }
+    return value
+  }
+
+  /**
+   * A yes/no value of the spa. Undefined until the first state is loaded, and
+   * after that a flag the spa leaves out means no.
+   * @param flag - the dashboard field
+   */
+  private reportedFlag(flag: 'isCelsius' | 'isPanelLocked'): boolean | undefined {
+    return this.dashboard[flag] ?? (this.dashboardLoaded ? false : undefined)
+  }
+
+  private componentIsOn(componentType: string, port?: string | null): boolean | undefined {
+    const component = this.findComponent(componentType, port)
+    if (!component) {
+      return undefined
+    }
+    const { value } = component
     return value !== undefined && value !== null && value !== 'OFF'
   }
 
-  private heaterModeIsReady(): boolean {
-    return this.dashboard.heaterMode === 'READY'
+  private heaterModeIsReady(): boolean | undefined {
+    return this.dashboard.heaterMode
+      ? this.dashboard.heaterMode === 'READY'
+      : undefined
   }
 
-  private currentTemperature(): number {
+  private currentTemperature(): number | undefined {
     return fahrenheitToCelsius(this.dashboard.currentTemp)
       ?? this.targetTemperature()
   }
 
-  private targetTemperature(): number {
+  private targetTemperature(): number | undefined {
     const target = fahrenheitToCelsius(this.dashboard.desiredTemp)
     if (target === undefined) {
-      return SPA_MIN_TEMP_C
+      return undefined
     }
     return Math.min(Math.max(target, SPA_MIN_TEMP_C), SPA_MAX_TEMP_C)
   }
@@ -634,6 +663,7 @@ export class SpaAccessory {
    */
   public updateFromDashboard(dashboard: CmsDashboard) {
     this.dashboard = dashboard
+    this.dashboardLoaded = true
     const { Characteristic } = this.platform.hap
 
     this.logComponentCapabilitiesOnce()
@@ -655,20 +685,30 @@ export class SpaAccessory {
     // New components can appear if the spa configuration changes
     this.buildComponentServices()
 
-    this.thermostatService.updateCharacteristic(Characteristic.CurrentTemperature, this.currentTemperature())
-    this.thermostatService.updateCharacteristic(Characteristic.TargetTemperature, this.targetTemperature())
-    this.thermostatService.updateCharacteristic(
-      Characteristic.CurrentHeatingCoolingState,
-      this.heaterModeIsReady()
-        ? Characteristic.CurrentHeatingCoolingState.HEAT
-        : Characteristic.CurrentHeatingCoolingState.OFF,
-    )
-    this.thermostatService.updateCharacteristic(
-      Characteristic.TargetHeatingCoolingState,
-      this.heaterModeIsReady()
-        ? Characteristic.TargetHeatingCoolingState.HEAT
-        : Characteristic.TargetHeatingCoolingState.OFF,
-    )
+    // Anything this answer leaves out is not pushed, so no guess reaches HomeKit
+    const currentTemperature = this.currentTemperature()
+    if (currentTemperature !== undefined) {
+      this.thermostatService.updateCharacteristic(Characteristic.CurrentTemperature, currentTemperature)
+    }
+    const targetTemperature = this.targetTemperature()
+    if (targetTemperature !== undefined) {
+      this.thermostatService.updateCharacteristic(Characteristic.TargetTemperature, targetTemperature)
+    }
+    const heaterReady = this.heaterModeIsReady()
+    if (heaterReady !== undefined) {
+      this.thermostatService.updateCharacteristic(
+        Characteristic.CurrentHeatingCoolingState,
+        heaterReady
+          ? Characteristic.CurrentHeatingCoolingState.HEAT
+          : Characteristic.CurrentHeatingCoolingState.OFF,
+      )
+      this.thermostatService.updateCharacteristic(
+        Characteristic.TargetHeatingCoolingState,
+        heaterReady
+          ? Characteristic.TargetHeatingCoolingState.HEAT
+          : Characteristic.TargetHeatingCoolingState.OFF,
+      )
+    }
 
     for (const component of this.controllableComponents()) {
       const service = this.componentServices.get(this.componentSubtype(component))
@@ -682,7 +722,7 @@ export class SpaAccessory {
           service.updateCharacteristic(Characteristic.RotationSpeed, speed)
         }
       } else {
-        service.updateCharacteristic(Characteristic.On, this.componentIsOn(component.componentType, component.port))
+        service.updateCharacteristic(Characteristic.On, this.componentIsOn(component.componentType, component.port) === true)
       }
     }
 
