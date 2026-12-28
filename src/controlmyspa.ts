@@ -16,6 +16,11 @@ import { CMS_BASE_URL } from './settings.js'
 const REQUEST_TIMEOUT_MS = 30000
 const TOKEN_LIFETIME_FALLBACK_S = 3600
 
+// How long to wait before logging in again after the cloud refuses a login. The
+// wait doubles after each refusal, up to the maximum
+const LOGIN_REFUSED_WAIT_MS = 60 * 1000
+const LOGIN_REFUSED_MAX_WAIT_MS = 60 * 60 * 1000
+
 // The api expects the official app's user agent
 const USER_AGENT = 'cms/34 CFNetwork/3826.500.111.2.2 Darwin/24.4.0'
 
@@ -23,6 +28,12 @@ export interface CmsLogger {
   debug: (message: string) => void
   warn: (message: string) => void
 }
+
+/**
+ * Thrown in place of sending a login, while waiting after a refused one. The
+ * refusal itself has been reported already, so this is not worth repeating.
+ */
+export class LoginPausedError extends Error {}
 
 /**
  * A self-contained client for the current ControlMySpa cloud api, matching
@@ -34,6 +45,8 @@ export interface CmsLogger {
 export class ControlMySpaClient {
   private tokenData?: CmsTokenData
   private inflightLogin?: Promise<void>
+  private loginRefusals = 0
+  private noLoginBefore = 0
 
   constructor(
     private readonly email: string,
@@ -58,6 +71,10 @@ export class ControlMySpaClient {
     if (this.inflightLogin) {
       return this.inflightLogin
     }
+    const wait = this.noLoginBefore - Date.now()
+    if (wait > 0) {
+      throw new LoginPausedError(`the last login was refused, so the next one waits for ${Math.ceil(wait / 60000)} more minute(s)`)
+    }
     this.inflightLogin = (async () => {
       const payload = JSON.stringify({ email: this.email, password: this.password })
       const { body, statusCode } = await this.requestJson(`${CMS_BASE_URL}/auth/login`, {
@@ -68,9 +85,10 @@ export class ControlMySpaClient {
         },
       }, payload)
       if (statusCode < 200 || statusCode >= 400) {
-        throw new Error(`login failed with status ${statusCode}${[400, 401].includes(statusCode)
+        const hint = [400, 401].includes(statusCode)
           ? ' — please check your email and password'
-          : ''}`)
+          : ''
+        throw new Error(`login failed with status ${statusCode}${hint}${this.pauseAfterRefusal(statusCode)}`)
       }
       const accessToken = body?.data?.accessToken
       if (!accessToken) {
@@ -81,6 +99,7 @@ export class ControlMySpaClient {
         expires_in: TOKEN_LIFETIME_FALLBACK_S,
         timestamp: Date.now(),
       }
+      this.loginRefusals = 0
       this.log.debug('Logged in to the ControlMySpa cloud')
     })()
     try {
@@ -88,6 +107,24 @@ export class ControlMySpaClient {
     } finally {
       this.inflightLogin = undefined
     }
+  }
+
+  /**
+   * Wait longer before each new login while the cloud keeps refusing them. A
+   * wrong password does not fix itself, and sending it on every refresh could
+   * get the account blocked. A 5xx is an outage and not a refusal, so it does
+   * not count.
+   * @param statusCode - the status the login came back with
+   * @returns the end of the error message, saying how long the wait is
+   */
+  private pauseAfterRefusal(statusCode: number): string {
+    if (statusCode < 400 || statusCode >= 500) {
+      return ''
+    }
+    const wait = Math.min(LOGIN_REFUSED_WAIT_MS * 2 ** this.loginRefusals, LOGIN_REFUSED_MAX_WAIT_MS)
+    this.loginRefusals += 1
+    this.noLoginBefore = Date.now() + wait
+    return `. Waiting ${wait / 60000} minute(s) before the next login`
   }
 
   private async ensureLoggedIn(): Promise<void> {

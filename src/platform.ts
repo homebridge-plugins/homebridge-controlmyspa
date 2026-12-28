@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { URL } from 'node:url'
 
-import { ControlMySpaClient } from './controlmyspa.js'
+import { ControlMySpaClient, LoginPausedError } from './controlmyspa.js'
 import { SpaAccessory } from './device/spa.js'
 import { SpaEnergyAccessory } from './device/spaEnergy.js'
 import { EnergyStore, estimatePower, maxGapFor, resolveWatts } from './energy.js'
@@ -426,6 +426,10 @@ export class ControlMySpaPlatform implements DynamicPlatformPlugin {
    */
   public async reportCloudFailure(context: string, e: any): Promise<void> {
     const message = `${context}: ${e?.message ?? e}`
+    if (e instanceof LoginPausedError) {
+      await this.debugLog(message)
+      return
+    }
     if (!ControlMySpaPlatform.isCloudUnreachable(e)) {
       await this.errorLog(message)
       return

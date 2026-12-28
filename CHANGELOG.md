@@ -2,6 +2,12 @@
 
 All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be documented in this file.
 
+## v1.3.2 (Pending Release)
+
+### Changed
+
+- fix: wait longer and longer between logins when controlmyspa refuses them
+
 ## v1.3.1 (2026-12-27)
 
 ### Changed
