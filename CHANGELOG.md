@@ -7,6 +7,7 @@ All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be doc
 ### Changed
 
 - fix: wait longer and longer between logins when controlmyspa refuses them
+- fix: keep looking for the spas when they are not found at startup
 
 ## v1.3.1 (2026-12-27)
 

@@ -54,6 +54,11 @@ const MINIMUM_REFRESH_RATE = 30
 // times a second rather than once every few weeks.
 const MAXIMUM_REFRESH_RATE = 2073600
 
+// How long to wait before looking for the spas again when that did not work.
+// The wait doubles after each try, up to the maximum
+const DISCOVERY_RETRY_MS = 30 * 1000
+const DISCOVERY_RETRY_MAX_MS = 5 * 60 * 1000
+
 /**
  * HomebridgePlatform
  * This class is the main constructor for your plugin, this is where you should
@@ -79,6 +84,9 @@ export class ControlMySpaPlatform implements DynamicPlatformPlugin {
   private readonly historyRecorders = new Map<string, HistoryRecorder>()
   private pollTimer?: ReturnType<typeof setInterval>
   private pollInFlight = false
+  private discoveryTimer?: ReturnType<typeof setTimeout>
+  private emptyListReported = false
+  private shuttingDown = false
   // Set while the cloud is failing to answer, so a run of identical failures is
   // announced once rather than on every poll and every button press
   private cloudOutage?: { since: number, suppressed: number }
@@ -124,16 +132,14 @@ export class ControlMySpaPlatform implements DynamicPlatformPlugin {
         this.errorLog(`Verify Config, Error Message: ${e.message}`)
         return
       }
-      try {
-        await this.discoverDevices()
-        this.startPolling()
-      } catch (e: any) {
-        await this.reportCloudFailure('Failed to Discover Spas', e)
-        this.debugErrorLog(`Failed to Discover Spas, Error: ${e}`)
-      }
+      await this.discoverDevices()
     })
 
     this.api.on('shutdown', () => {
+      this.shuttingDown = true
+      if (this.discoveryTimer) {
+        clearTimeout(this.discoveryTimer)
+      }
       if (this.pollTimer) {
         clearInterval(this.pollTimer)
       }
@@ -172,10 +178,52 @@ export class ControlMySpaPlatform implements DynamicPlatformPlugin {
   }
 
   /**
-   * Discover the account's spas and register them with Homebridge
+   * Look for the account's spas, and keep looking until they are found. After a
+   * power cut Homebridge is often up before the internet is, and the cloud can
+   * be down during a restart - without another try the spa would stay dead until
+   * somebody restarted Homebridge.
+   * @param tries - how many times this has not worked so far
    */
-  async discoverDevices() {
-    this.client = new ControlMySpaClient(
+  async discoverDevices(tries = 0): Promise<void> {
+    let spas: CmsSpaSummary[] = []
+    try {
+      spas = await this.findSpas()
+    } catch (e: any) {
+      await this.reportCloudFailure('Failed to Discover Spas', e)
+      this.debugErrorLog(`Failed to Discover Spas, Error: ${e}`)
+    }
+    if (this.shuttingDown) {
+      return
+    }
+
+    if (!spas.length) {
+      const wait = Math.min(DISCOVERY_RETRY_MS * 2 ** tries, DISCOVERY_RETRY_MAX_MS)
+      const message = `Looking for your spas again in ${wait / 1000} seconds`
+      if (tries === 0) {
+        this.infoLog(`${message}, and then less often until they are found`)
+      } else {
+        this.debugLog(message)
+      }
+      this.discoveryTimer = setTimeout(() => void this.discoverDevices(tries + 1), wait)
+      return
+    }
+
+    // Only the request above is tried again. What follows runs once, as running
+    // it twice would set every spa up twice
+    try {
+      await this.setupSpas(spas)
+      this.startPolling()
+    } catch (e: any) {
+      await this.reportCloudFailure('Failed to set up the spas', e)
+    }
+  }
+
+  /**
+   * Ask the cloud for the spas on the account
+   */
+  private async findSpas(): Promise<CmsSpaSummary[]> {
+    // The client is kept between tries, as it remembers a refused login
+    this.client ??= new ControlMySpaClient(
       this.config.credentials!.email!,
       this.config.credentials!.password!,
       {
@@ -194,10 +242,18 @@ export class ControlMySpaPlatform implements DynamicPlatformPlugin {
       // the cached accessories on the strength of that would take the owner's
       // room assignments, scenes and automations with it, and a later restart
       // would only bring the spa back as a brand new accessory.
-      this.warnLog('No spas were found on this ControlMySpa account, so the existing accessories have been left alone')
-      return
+      if (!this.emptyListReported) {
+        this.emptyListReported = true
+        this.warnLog('No spas were found on this ControlMySpa account, so the existing accessories have been left alone')
+      }
     }
+    return spas
+  }
 
+  /**
+   * Register the account's spas with Homebridge
+   */
+  private async setupSpas(spas: CmsSpaSummary[]) {
     const configuredUUIDs: string[] = []
     for (const spa of spas) {
       this.infoLog(`Found spa: ${spa.alias ?? 'unnamed'}, SpaID: ${spa._id}`)
@@ -369,6 +425,9 @@ export class ControlMySpaPlatform implements DynamicPlatformPlugin {
    * fresh state to each accessory
    */
   private startPolling() {
+    if (this.shuttingDown) {
+      return
+    }
     this.pollTimer = setInterval(() => void this.pollNow(), this.refreshRate * 1000)
     this.debugLog(`Polling the ControlMySpa cloud every ${this.refreshRate} seconds`)
   }
