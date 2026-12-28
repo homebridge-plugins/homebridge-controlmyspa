@@ -3,7 +3,7 @@
  * spa.ts: @homebridge-plugins/homebridge-controlmyspa
  */
 
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { CharacteristicValue, HAP, PlatformAccessory, Service } from 'homebridge'
 
 import type { ControlMySpaPlatform } from '../platform.js'
 import type { CmsComponent, CmsDashboard, CmsSpaSummary, devicesConfig } from '../settings.js'
@@ -108,6 +108,44 @@ export function fanStateForValue(value: string | null | undefined): { active: bo
 }
 
 /**
+ * Make every tile of a restored accessory answer that the spa cannot be
+ * reached. HomeKit can use these tiles before the spa has been found, and with
+ * no handler in place HAP shows the old saved value as the current one and says
+ * yes to a command that is never sent.
+ * @param accessory - the accessory restored from the cache
+ * @param hap - the HAP library Homebridge runs on
+ */
+export function answerAsUnreachable(accessory: PlatformAccessory, hap: HAP): void {
+  const refuse = () => {
+    throw new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+  }
+  for (const service of accessory.services) {
+    if (service.UUID === hap.Service.AccessoryInformation.UUID) {
+      continue
+    }
+    for (const characteristic of service.characteristics) {
+      if (characteristic.UUID === hap.Characteristic.Name.UUID) {
+        continue
+      }
+      characteristic.onGet(refuse)
+      characteristic.onSet(refuse)
+    }
+  }
+}
+
+/**
+ * Take the handlers of answerAsUnreachable off a service again, before it gets
+ * its real ones
+ * @param service - the service that is about to be set up
+ */
+function clearUnreachable(service: Service): void {
+  for (const characteristic of service.characteristics) {
+    characteristic.removeOnGet()
+    characteristic.removeOnSet()
+  }
+}
+
+/**
  * One HomeKit accessory per spa: a heat-only thermostat for the water, a
  * switch per jet pump and blower, a light bulb per spa light, and an
  * optional lock for the physical control panel.
@@ -161,6 +199,7 @@ export class SpaAccessory {
     // filter cycles) — mapped to HomeKit's HEAT and OFF
     this.thermostatService = this.accessory.getService(Service.Thermostat)
       ?? this.accessory.addService(Service.Thermostat, 'Spa Water', 'SpaWater')
+    clearUnreachable(this.thermostatService)
     this.thermostatService.setCharacteristic(Characteristic.Name, 'Spa Water')
 
     this.thermostatService
@@ -203,6 +242,7 @@ export class SpaAccessory {
     if (deviceConfig.showPanelLock) {
       this.panelLockService = this.accessory.getService('Panel Lock')
         ?? this.accessory.addService(Service.LockMechanism, 'Panel Lock', 'PanelLock')
+      clearUnreachable(this.panelLockService)
       this.panelLockService.setCharacteristic(Characteristic.Name, 'Panel Lock')
       this.panelLockService
         .getCharacteristic(Characteristic.LockCurrentState)
@@ -259,6 +299,7 @@ export class SpaAccessory {
 
       const service = this.accessory.getServiceById(serviceType, subtype)
         ?? this.accessory.addService(serviceType, name, subtype)
+      clearUnreachable(service)
       service.setCharacteristic(this.platform.hap.Characteristic.Name, name)
 
       if (twoSpeed) {

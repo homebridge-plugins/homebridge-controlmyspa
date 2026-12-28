@@ -157,6 +157,98 @@ describe('looking for the spas at startup', () => {
   })
 })
 
+/**
+ * Before the spa is found a restored tile has nothing behind it. HAP would say
+ * yes to "heater off" or "panel locked" while nothing was sent to the spa.
+ */
+describe('a restored accessory', () => {
+  const { Characteristic, HAPStatus, Service } = hap
+  const FAILURE = HAPStatus.SERVICE_COMMUNICATION_FAILURE
+
+  /** The accessory as Homebridge restores it: services with saved values, and no handlers */
+  function restored() {
+    const accessory = makeAccessory('Hot Tub', hap.uuid.generate(SPA._id))
+    accessory.addService(Service.Thermostat, 'Spa Water', 'SpaWater')
+    accessory.addService(Service.LockMechanism, 'Panel Lock', 'PanelLock')
+    accessory.addService(Service.Switch, 'Blower', 'blower-0')
+    return accessory
+  }
+
+  const withBlower: CmsDashboard = {
+    ...DASHBOARD,
+    components: [
+      {
+        componentType: 'BLOWER',
+        port: '0',
+        value: 'HIGH',
+        availableValues: ['OFF', 'HIGH'],
+      },
+    ],
+  }
+
+  it('answers reads and commands with an error until the spa is found', async () => {
+    getSpas.mockRejectedValue(new Error('spa list request failed with status 503'))
+    const { platform, launch, shutdown } = start()
+    const accessory = restored()
+    platform.configureAccessory(accessory)
+    await launch()
+
+    const thermostat = accessory.getService(Service.Thermostat)
+    const lock = accessory.getService(Service.LockMechanism)
+    const blower = accessory.getService(Service.Switch)
+    for (const [service, type, value] of [
+      [thermostat, Characteristic.TargetHeatingCoolingState, 0],
+      [thermostat, Characteristic.TargetTemperature, 20],
+      [lock, Characteristic.LockTargetState, 1],
+      [blower, Characteristic.On, false],
+    ]) {
+      await expect(service.getCharacteristic(type).handleGetRequest()).rejects.toBe(FAILURE)
+      await expect(service.getCharacteristic(type).handleSetRequest(value)).rejects.toBe(FAILURE)
+    }
+    // its name is known, whether or not the spa is
+    await expect(thermostat.getCharacteristic(Characteristic.Name).handleGetRequest()).resolves.toBe('Spa Water')
+    shutdown()
+  })
+
+  it('works as normal once the spa is found', async () => {
+    getSpas.mockRejectedValueOnce(new Error('spa list request failed with status 503'))
+    getDashboard.mockResolvedValue(withBlower)
+    const setHeaterMode = vi.spyOn(ControlMySpaClient.prototype, 'setHeaterMode').mockResolvedValue()
+    const { platform, registered, unregistered, launch, shutdown } = start()
+    const accessory = restored()
+    platform.configureAccessory(accessory)
+    await launch()
+    await vi.advanceTimersByTimeAsync(30 * 1000)
+
+    const thermostat = accessory.getService(Service.Thermostat)
+    await expect(thermostat.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest()).resolves.toBeCloseTo(37.8)
+    await expect(accessory.getService(Service.Switch).getCharacteristic(Characteristic.On).handleGetRequest()).resolves.toBe(true)
+    await thermostat.getCharacteristic(Characteristic.TargetHeatingCoolingState).handleSetRequest(0)
+    expect(setHeaterMode).toHaveBeenCalledWith(SPA._id, 'REST')
+    // the plugin has no handler of its own for this one, so none may be left over
+    await thermostat.getCharacteristic(Characteristic.TemperatureDisplayUnits).handleSetRequest(0)
+    expect(registered).toHaveLength(0)
+    expect(unregistered).toHaveLength(0)
+    shutdown()
+  })
+
+  it('keeps the error on a pump, blower or light until its state is loaded', async () => {
+    getDashboard.mockRejectedValue(new Error('dashboard request failed with status 503'))
+    const { platform, launch, shutdown } = start()
+    const accessory = restored()
+    platform.configureAccessory(accessory)
+    await launch()
+
+    const on = accessory.getService(Service.Switch).getCharacteristic(Characteristic.On)
+    await expect(on.handleSetRequest(true)).rejects.toBe(FAILURE)
+
+    getDashboard.mockResolvedValue(withBlower)
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    await expect(on.handleGetRequest()).resolves.toBe(true)
+    shutdown()
+  })
+})
+
 describe('a wrong password at startup', () => {
   it('is not sent on every try', async () => {
     getSpas.mockRestore()

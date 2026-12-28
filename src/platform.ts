@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { URL } from 'node:url'
 
 import { ControlMySpaClient, LoginPausedError } from './controlmyspa.js'
-import { SpaAccessory } from './device/spa.js'
+import { answerAsUnreachable, SpaAccessory } from './device/spa.js'
 import { SpaEnergyAccessory } from './device/spaEnergy.js'
 import { EnergyStore, estimatePower, maxGapFor, resolveWatts } from './energy.js'
 import { HistoryRecorder } from './history.js'
@@ -162,6 +162,7 @@ export class ControlMySpaPlatform implements DynamicPlatformPlugin {
    */
   configureAccessory(accessory: PlatformAccessory) {
     this.debugLog(`Loading accessory from cache: ${accessory.displayName}`)
+    answerAsUnreachable(accessory, this.hap)
     this.accessories.push(accessory)
   }
 
