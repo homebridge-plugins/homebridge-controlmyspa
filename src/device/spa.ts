@@ -17,6 +17,12 @@ const COMMAND_SETTLE_MS = 6000
 // The component types we can control, each becoming its own service
 const CONTROLLABLE_TYPES = ['PUMP', 'BLOWER', 'LIGHT']
 
+// How many answers in a row have to leave a component out before its tile is
+// removed - an hour at the default refresh rate. One incomplete answer is not
+// proof that the component is gone, and removing a tile takes the owner's
+// scenes and automations with it
+export const MISSING_ANSWERS_BEFORE_REMOVAL = 60
+
 // How long to wait for the other half of a paired Active + RotationSpeed
 // write before sending one command for both - see queueFanWrite
 const FAN_WRITE_COALESCE_MS = 50
@@ -154,6 +160,8 @@ export class SpaAccessory {
   private readonly thermostatService: Service
   private panelLockService?: Service
   private readonly componentServices = new Map<string, Service>()
+  /** How many answers in a row have left each component out */
+  private readonly missingAnswers = new Map<string, number>()
 
   public readonly spaId: string
   public readonly displayName: string
@@ -268,7 +276,7 @@ export class SpaAccessory {
 
   /**
    * Create a service per controllable component reported by the spa, and
-   * remove services for components that are no longer reported
+   * remove services for components that have not been reported for a long time
    */
   private buildComponentServices() {
     const { Service } = this.platform.hap
@@ -277,6 +285,7 @@ export class SpaAccessory {
     for (const component of this.controllableComponents()) {
       const subtype = this.componentSubtype(component)
       seenSubtypes.add(subtype)
+      this.missingAnswers.delete(subtype)
       if (this.componentServices.has(subtype)) {
         continue
       }
@@ -336,12 +345,20 @@ export class SpaAccessory {
       return
     }
 
-    // Remove services for components the spa no longer reports
+    // Remove services for components the spa has stopped reporting
     for (const [subtype, service] of this.componentServices) {
-      if (!seenSubtypes.has(subtype)) {
-        this.accessory.removeService(service)
-        this.componentServices.delete(subtype)
+      if (seenSubtypes.has(subtype)) {
+        continue
       }
+      const missing = (this.missingAnswers.get(subtype) ?? 0) + 1
+      if (missing < MISSING_ANSWERS_BEFORE_REMOVAL) {
+        this.missingAnswers.set(subtype, missing)
+        continue
+      }
+      void this.platform.warnLog(`${this.accessory.displayName} has not reported ${service.displayName} for ${missing} refreshes in a row, removing its tile`)
+      this.accessory.removeService(service)
+      this.componentServices.delete(subtype)
+      this.missingAnswers.delete(subtype)
     }
   }
 

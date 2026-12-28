@@ -4,7 +4,7 @@ import type { CmsDashboard, devicesConfig } from '../settings.js'
 import * as hap from '@homebridge/hap-nodejs'
 import { describe, expect, it } from 'vitest'
 
-import { SpaAccessory } from './spa.js'
+import { MISSING_ANSWERS_BEFORE_REMOVAL, SpaAccessory } from './spa.js'
 
 const { Characteristic, HAPStatus, Service } = hap
 const FAILURE = HAPStatus.SERVICE_COMMUNICATION_FAILURE
@@ -107,5 +107,49 @@ describe('a state the spa has not reported', () => {
     await expect(read(Service.Fanv2, Characteristic.Active)).rejects.toBe(FAILURE)
     await expect(read(Service.Fanv2, Characteristic.RotationSpeed)).rejects.toBe(FAILURE)
     await expect(read(Service.Switch, Characteristic.On)).rejects.toBe(FAILURE)
+  })
+})
+
+/**
+ * One answer that listed the pump but not the blower used to remove the blower
+ * tile at once, and the scenes and automations that used it went with it.
+ */
+describe('a component that is missing from an answer', () => {
+  const WITHOUT_BLOWER = {
+    ...DASHBOARD,
+    components: [PUMP],
+  }
+
+  it('keeps its tile, which shows no state until the spa reports it again', async () => {
+    const { spa, accessory, read } = makeSpa()
+    spa.updateFromDashboard(DASHBOARD)
+    const tile = accessory.getService(Service.Switch)
+
+    spa.updateFromDashboard(WITHOUT_BLOWER)
+    expect(accessory.getService(Service.Switch)).toBe(tile)
+    await expect(read(Service.Switch, Characteristic.On)).rejects.toBe(FAILURE)
+
+    spa.updateFromDashboard(DASHBOARD)
+    await expect(read(Service.Switch, Characteristic.On)).resolves.toBe(true)
+  })
+
+  it('loses its tile only after being missing many times in a row, and the log says so', () => {
+    const { spa, accessory, logs } = makeSpa()
+    const miss = (times: number) => {
+      for (let i = 0; i < times; i += 1) {
+        spa.updateFromDashboard(WITHOUT_BLOWER)
+      }
+    }
+    spa.updateFromDashboard(DASHBOARD)
+    miss(MISSING_ANSWERS_BEFORE_REMOVAL - 1)
+    // one complete answer starts the count again
+    spa.updateFromDashboard(DASHBOARD)
+    miss(MISSING_ANSWERS_BEFORE_REMOVAL - 1)
+    expect(accessory.getService(Service.Switch)).toBeDefined()
+
+    miss(1)
+    expect(accessory.getService(Service.Switch)).toBeUndefined()
+    expect(accessory.getService(Service.Fanv2)).toBeDefined()
+    expect(logs.filter(line => line.includes('has not reported Blower'))).toHaveLength(1)
   })
 })

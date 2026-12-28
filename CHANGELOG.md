@@ -10,6 +10,7 @@ All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be doc
 - fix: keep looking for the spas when they are not found at startup
 - fix: show restored tiles as not responding until the spa is found, instead of old values
 - fix: do not show the heater as off or the water as 10 °C when the spa's state is not known
+- fix: keep a tile when an answer from the spa leaves its pump, blower or light out
 
 ## v1.3.1 (2026-12-27)
 
