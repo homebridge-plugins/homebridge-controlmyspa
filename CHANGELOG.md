@@ -9,6 +9,7 @@ All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be doc
 - docs: make the app icon in the logo as big as in the other plugins
 - chore(github): let Dependabot check for updates once a month, with small updates together
 - chore: remove ts-node, nodemon and typedoc, which nothing uses
+- ci: use the same release workflow as the other plugins
 
 ## v1.4.0 (2026-12-31)
 
