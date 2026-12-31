@@ -1,0 +1,6 @@
+{
+  "extends": "@bwp91/plugin-ui-kit/tsconfig.json",
+  // The dashboard uses the types of the plugin's own report, and that file also reads files
+  "compilerOptions": { "types": ["node"] },
+  "include": [".", "../node_modules/@bwp91/plugin-ui-kit/src/env.d.ts"]
+}

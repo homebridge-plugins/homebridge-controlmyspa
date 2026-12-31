@@ -145,3 +145,6 @@ vitest.config.ts
 /test
 /__tests__
 vitest.config.js
+
+# the source of the settings page
+/ui
