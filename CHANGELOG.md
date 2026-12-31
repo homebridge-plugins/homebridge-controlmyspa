@@ -7,6 +7,7 @@ All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be doc
 ### Changed
 
 - docs: make the app icon in the logo as big as in the other plugins
+- chore(github): let Dependabot check for updates once a month, with small updates together
 
 ## v1.4.0 (2026-12-31)
 
