@@ -4,22 +4,7 @@ import type { StatTile, TimelineLane } from '@bwp91/plugin-ui-kit'
 
 import type { HistoryReport } from '../src/history.js'
 
-import {
-  BarChart,
-  ButtonChoice,
-  ChartCard,
-  formatDuration,
-  formatNumber,
-  formatWhen,
-  LineChart,
-  readConfig,
-  request,
-  SelectBox,
-  showError,
-  StatTiles,
-  TimelineChart,
-  withSpinner,
-} from '@bwp91/plugin-ui-kit'
+import { BarChart, ButtonChoice, ButtonRow, ChartCard, DataTable, EmptyText, formatDuration, formatNumber, formatWhen, LineChart, readConfig, request, SelectBox, showError, StatTiles, TimelineChart, withSpinner } from '@bwp91/plugin-ui-kit'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps<{ active: boolean }>()
@@ -41,7 +26,7 @@ const temperatureLines = [
     key: 'set',
     color: ORANGE,
     dashed: true,
-    label: 'Set temperature',
+    label: 'Set Temperature',
   },
 ]
 
@@ -97,20 +82,20 @@ const tiles = computed<StatTile[]>(() => {
       : 0) + unit.value
   return [
     {
-      label: latest?.offline ? 'Water (spa offline)' : 'Water now',
+      label: latest?.offline ? 'Water (spa offline)' : 'Water Now',
       value: degrees(latest?.temp),
     },
     {
-      label: 'Set temperature',
+      label: 'Set Temperature',
       value: degrees(latest?.set),
     },
     {
-      label: 'Drawing now (estimate)',
+      label: 'Drawing Now (Estimate)',
       value: latest?.w == null
         ? '–'
         : `${formatNumber(latest.w)} W`,
     },
-    { label: `Energy, ${rangeName.value} (estimate)`, value: `${formatNumber(totalKWh, totalKWh < 100
+    { label: 'Energy Used (Estimate)', value: `${formatNumber(totalKWh, totalKWh < 100
       ? 1
       : 0)} kWh` },
   ]
@@ -238,17 +223,17 @@ onBeforeUnmount(stop)
     <div class="filters" role="group" aria-label="Dashboard filters">
       <SelectBox v-if="spaOptions.length > 1" v-model="spaId" label="Spa" :options="spaOptions" @change="choose" />
       <ButtonChoice v-model="hours" label="Time range" :options="ranges" @update:model-value="choose" />
-      <span class="updated uk-muted">{{ updated }}</span>
+      <span class="updated uk-hint">{{ updated }}</span>
     </div>
 
-    <p v-if="emptyText" class="uk-muted">
+    <EmptyText v-if="emptyText">
       {{ emptyText }}
-    </p>
+    </EmptyText>
 
     <div v-else-if="report" :class="{ loading: isLoading }">
       <StatTiles :tiles="tiles" />
 
-      <ChartCard title="Water temperature" :legend="temperatureLines">
+      <ChartCard title="Water Temperature" :legend="temperatureLines">
         <LineChart
           label="Water temperature chart"
           :points="report.points"
@@ -262,7 +247,7 @@ onBeforeUnmount(stop)
         />
       </ChartCard>
 
-      <ChartCard title="Estimated power" text="Watts, from which components were running and the wattages in Energy Estimate.">
+      <ChartCard title="Estimated Power" text="Watts, from which components were running and the wattages in Energy Estimate.">
         <LineChart
           area
           label="Estimated power chart"
@@ -277,42 +262,27 @@ onBeforeUnmount(stop)
         />
       </ChartCard>
 
-      <ChartCard :title="`Estimated energy per ${report.bucket}`" :text="`kWh. ${formatNumber(report.totalKWh, 1)} kWh in the ${rangeName}.`">
+      <ChartCard :title="`Estimated Energy per ${report.bucket === 'day' ? 'Day' : 'Hour'}`" :text="`kWh. ${formatNumber(report.totalKWh, 1)} kWh in the ${rangeName}.`">
         <BarChart :bars="energyBars" :bucket="report.bucket" :hours="hours" :tip-text="value => `${formatNumber(value, 2)} kWh`" />
       </ChartCard>
 
-      <ChartCard title="Activity" :legend="[{ block: true, color: BLUE, label: 'On / high' }, { block: true, color: LIGHT_BLUE, label: 'Low' }]">
+      <ChartCard title="Activity" :legend="[{ block: true, color: BLUE, label: 'On / High' }, { block: true, color: LIGHT_BLUE, label: 'Low' }]">
         <TimelineChart :lanes="lanes" :from="report.from" :to="report.to" :hours="hours" />
       </ChartCard>
 
-      <ChartCard title="On / off changes" :text="changesText">
-        <table class="uk-small-table">
-          <thead>
-            <tr>
-              <th scope="col">
-                Time
-              </th>
-              <th scope="col">
-                Component
-              </th>
-              <th scope="col">
-                Change
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(change, index) in changes" :key="index">
-              <td>{{ formatWhen(change.t) }}</td>
-              <td>{{ change.label }}</td>
-              <td>{{ stateName(change.from) }} → {{ stateName(change.to) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-if="changes.length < report.changes.length" class="text-center mt-2 mb-1">
-          <button type="button" class="btn btn-sm btn-primary" @click="showAll = true">
-            Show all {{ report.changes.length }}
+      <ChartCard title="On / Off Changes" :text="changesText">
+        <DataTable :columns="['Time', 'Component', 'Change']">
+          <tr v-for="(change, index) in changes" :key="index">
+            <td>{{ formatWhen(change.t) }}</td>
+            <td>{{ change.label }}</td>
+            <td>{{ stateName(change.from) }} → {{ stateName(change.to) }}</td>
+          </tr>
+        </DataTable>
+        <ButtonRow v-if="changes.length < report.changes.length">
+          <button type="button" class="btn btn-primary" @click="showAll = true">
+            Show All {{ report.changes.length }}
           </button>
-        </div>
+        </ButtonRow>
       </ChartCard>
     </div>
   </div>
@@ -324,15 +294,14 @@ onBeforeUnmount(stop)
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
-.filters .uk-select {
+.filters select {
   max-width: 220px;
 }
 
 .updated {
-  font-size: 0.8rem;
   margin-left: auto;
 }
 

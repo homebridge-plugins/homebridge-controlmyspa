@@ -60,7 +60,7 @@ describe('the settings', () => {
   it('hide a spa with hide_device, and keep its other settings', async () => {
     const { click, host } = await open()
     await click('My Devices')
-    await click('Hide this device from HomeKit')
+    await click('Hide this device from Apple Home')
     expect(host.save()[0].options.devices).toEqual([
       { ...sample.config.options.devices[0], hide_device: true },
     ])
@@ -110,17 +110,17 @@ describe('the dashboard', () => {
     const { click, page, text } = await open()
     await click('Dashboard')
     expect(page.findAll('.uk-tile').map(tile => tile.text())).toEqual([
-      expect.stringMatching(/^37.5°C\s*Water now$/),
-      expect.stringMatching(/^38.0°C\s*Set temperature$/),
-      expect.stringMatching(/^400 W\s*Drawing now \(estimate\)$/),
-      expect.stringMatching(/^20.4 kWh\s*Energy, last 24 hours \(estimate\)$/),
+      expect.stringMatching(/^37.5°C\s*Water Now$/),
+      expect.stringMatching(/^38.0°C\s*Set Temperature$/),
+      expect.stringMatching(/^400 W\s*Drawing Now \(Estimate\)$/),
+      expect.stringMatching(/^20.4 kWh\s*Energy Used \(Estimate\)$/),
     ])
     expect(page.findAll('.uk-card h6').map(title => title.text())).toEqual([
-      'Water temperature',
-      'Estimated power',
-      'Estimated energy per hour',
+      'Water Temperature',
+      'Estimated Power',
+      'Estimated Energy per Hour',
       'Activity',
-      'On / off changes',
+      'On / Off Changes',
     ])
     // Two parts, as there were no readings for a while
     expect(page.find('.uk-chart path').attributes('d')!.match(/M/g)).toHaveLength(2)
@@ -132,9 +132,9 @@ describe('the dashboard', () => {
     const { click, page } = await open()
     await click('Dashboard')
     await click('30 days')
-    expect(page.findAll('.uk-small-table tbody tr')).toHaveLength(25)
-    await click('Show all 240')
-    expect(page.findAll('.uk-small-table tbody tr')).toHaveLength(240)
+    expect(page.findAll('.uk-table-box tbody tr')).toHaveLength(25)
+    await click('Show All 240')
+    expect(page.findAll('.uk-table-box tbody tr')).toHaveLength(240)
   })
 
   it('draws what the plugin really recorded', async () => {
@@ -163,7 +163,7 @@ describe('the dashboard', () => {
       },
     })
     await click('Dashboard')
-    expect(text()).toMatch(/101°F\s*Water now/)
+    expect(text()).toMatch(/101°F\s*Water Now/)
     expect(page.findAll('.uk-mark').map(bar => bar.attributes('aria-label')!.split(',')[0])).toEqual([
       expect.stringMatching(/ high$/),
       expect.stringMatching(/ low$/),
@@ -216,6 +216,6 @@ describe('the dashboard', () => {
     await click('7 days')
     answerDay!(sample.requests.getHistory({ hours: 24 }))
     await flushPromises()
-    expect(page.text()).toContain('Estimated energy per day')
+    expect(page.text()).toContain('Estimated Energy per Day')
   })
 })

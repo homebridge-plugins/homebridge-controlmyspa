@@ -10,6 +10,7 @@ All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be doc
 - chore(github): let Dependabot check for updates once a month, with small updates together
 - chore: remove ts-node, nodemon and typedoc, which nothing uses
 - ci: use the same release workflow as the other plugins
+- fix(ui): give the settings page the same look as in the other plugins
 
 ## v1.4.0 (2026-12-31)
 
