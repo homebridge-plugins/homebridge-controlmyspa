@@ -8,6 +8,7 @@ All notable changes to `@homebridge-plugins/homebridge-controlmyspa` will be doc
 
 - chore(deps): update the antfu eslint config to v11
 - feat(ui): use the shared settings page of the homebridge plugins
+- chore(deps): dependency updates
 
 ## v1.3.2 (2026-12-28)
 
