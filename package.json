@@ -52,7 +52,6 @@
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
-    "watch": "npm run build && npm link && nodemon",
     "build": "rimraf ./dist && tsc && npm run plugin-ui",
     "plugin-ui": "ui-kit check && ui-kit build",
     "prepublishOnly": "npm run lint && npm run build",
@@ -75,9 +74,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "ajv": "^8.21.0",
     "homebridge": "^2.6.0",
-    "nodemon": "^3.1.14",
     "rimraf": "^6.1.6",
-    "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }
